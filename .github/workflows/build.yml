@@ -1,0 +1,52 @@
+name: Build APK
+on:
+  push:
+    paths:
+      - '*.zip'
+      - '.github/workflows/build.yml'
+  workflow_dispatch:
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Unzip project
+        run: |
+          set -e
+          ZIP=$(ls *.zip | head -n 1)
+          echo "Archive: $ZIP"
+          test -n "$ZIP"
+          shopt -s dotglob
+          unzip -o "$ZIP" -x '.github/*' -d _x
+          cp -a _x/. .
+          rm -rf _x "$ZIP"
+          echo "--- extracted ---"
+          find . -maxdepth 4 -not -path './.git/*' | sort
+
+      - name: Sanity check
+        run: |
+          test -f settings.gradle || { echo "settings.gradle missing"; exit 1; }
+          test -f app/build.gradle || { echo "app/build.gradle missing"; exit 1; }
+          test -f app/src/main/AndroidManifest.xml || { echo "manifest missing"; exit 1; }
+
+      - uses: gradle/actions/setup-gradle@v3
+        with:
+          gradle-version: '8.7'
+
+      - name: Build debug APK
+        run: gradle assembleDebug --no-daemon --stacktrace
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: siyam-pro-browser1
+          path: app/build/outputs/apk/**/*.apk
+          if-no-files-found: error
